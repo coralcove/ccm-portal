@@ -327,6 +327,7 @@ const CONFIG = {
   "AT_TOKEN": "patEBUOCGoFVTtzD9.5385b5325b155838919052f3290c7b79e272dd699084d3cc5969530c5b5d15c4",
   "AT_BASE": "app7aL2o79DKFOrhT",
   "WORKER_URL": "https://ccm-portal-proxy.floral-sun-65b8.workers.dev",
+  "APPROVAL_URL": "https://coralcovemedia.app.n8n.cloud/webhook/approval-handler",
   "CLIENT_SLUG": "ncf-jacksonville",
   "CLIENT_NAME": "NCF Jacksonville",
   "CLIENT_CO": "National Christian Foundation · Jacksonville, FL",
@@ -477,12 +478,13 @@ const fetchDeliverables = () => atFetch('tblaEUdAtiRmozcUj', { filterByFormula: 
 const fetchRecapRecs = (month) => atFetch('Recap', { filterByFormula: `AND(${slugF('client_slug')},{month}='${month.replace(/'/g, "\\'")}')`, 'sort[0][field]': 'generated_at', 'sort[0][direction]': 'desc' });
 
 async function submitApproval(postRecordId, action, notes) {
-  const r = await fetch(CONFIG.WORKER_URL, {
+  const r = await fetch(CONFIG.APPROVAL_URL || CONFIG.WORKER_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields: { post: [postRecordId], client: [CONFIG.AT_CLIENT_REC_ID], action, notes: notes || '', timestamp: new Date().toISOString() } }),
   });
-  if (!r.ok) throw new Error(`Worker ${r.status}`);
-  return r.json();
+  if (!r.ok) throw new Error(`Approval ${r.status}`);
+  const t = await r.text();
+  try { return JSON.parse(t); } catch (e) { return { ok: true }; }
 }
 
 /* ============================================================
