@@ -217,6 +217,18 @@ details.method[open] summary::before{content:"–"}
 .qdate{font-family:var(--f-display);font-size:26px;line-height:1.05;font-weight:500}
 .qdate small{display:block;font-family:var(--f-ui);font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:rgba(255,255,255,.6);font-weight:600;margin-bottom:6px}
 .qside .btn{width:100%}
+.qcard.has-media{grid-template-columns:280px minmax(0,1fr)}
+@media(max-width:720px){.qcard.has-media{grid-template-columns:1fr}}
+.qside.has-media{justify-content:flex-start}
+.qmedia{position:relative;border-radius:12px;overflow:hidden;background:#000;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.qm-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.qm-track::-webkit-scrollbar{display:none}
+.qm-item{flex:0 0 100%;scroll-snap-align:start;display:flex;align-items:center;justify-content:center;background:#000}
+.qm-item img,.qm-item video{display:block;width:100%;max-height:460px;object-fit:contain;background:#000}
+.qm-count{position:absolute;top:8px;left:8px;z-index:2;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;pointer-events:none}
+.qm-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;line-height:30px;cursor:pointer;padding:0}
+.qm-nav.prev{left:6px}.qm-nav.next{right:6px}
+.qm-nav:hover{background:rgba(0,0,0,.8)}
 .qmain{padding:20px 22px;display:flex;flex-direction:column;gap:12px}
 .qtop{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .qtitle{font-family:var(--f-display);font-size:20px;font-weight:500;line-height:1.25;letter-spacing:-.1px}
@@ -590,10 +602,12 @@ function qCard(p) {
   const type = p.post_type ? `<span class="chip">${esc(p.post_type.name || p.post_type)}</span>` : '';
   const prev = String(p.preview_note || '').trim();
   const isUrl = /^https?:\/\//i.test(prev);
-  return `<article class="card qcard" id="q-${p.id}">
-    <div class="qside">
+  const media = qMedia(p);
+  return `<article class="card qcard${media ? ' has-media' : ''}" id="q-${p.id}">
+    <div class="qside${media ? ' has-media' : ''}">
       <div class="qdate"><small>${d ? 'Scheduled' : 'Not yet scheduled'}</small>${d ? esc(d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })) : 'Date TBD'}</div>
-      ${isUrl ? `<a class="btn btn-primary" href="${esc(prev)}" target="_blank" rel="noopener">Preview content ${icon.ext}</a>` : `<span class="small" style="color:rgba(255,255,255,.6)">${prev ? esc(prev) : 'Preview link coming soon'}</span>`}
+      ${media}
+      ${isUrl ? `<a class="btn btn-primary" href="${esc(prev)}" target="_blank" rel="noopener">${media ? 'Open full preview' : 'Preview content'} ${icon.ext}</a>` : (media ? '' : `<span class="small" style="color:rgba(255,255,255,.6)">${prev ? esc(prev) : 'Preview link coming soon'}</span>`)}
     </div>
     <div class="qmain">
       <div class="qtop"><div class="qtitle">${esc(p.title || 'Untitled post')}</div><span class="status pending" id="qs-${p.id}">Awaiting review</span></div>
@@ -610,6 +624,20 @@ function qCard(p) {
     </div>
   </article>`;
 }
+/* Post media (images / videos copied from the Asana card). Several files = swipeable carousel. */
+function qMedia(p) {
+  const m = (Array.isArray(p.media) ? p.media : []).filter(a => a && a.url);
+  if (!m.length) return '';
+  const item = a => {
+    const isVid = /^video\//i.test(a.type || '') || /\.(mp4|mov|m4v|webm)$/i.test(a.filename || '');
+    const big = a.thumbnails && a.thumbnails.large && a.thumbnails.large.url;
+    if (isVid) return `<div class="qm-item"><video src="${esc(a.url)}#t=0.1" controls playsinline preload="metadata"${big ? ` poster="${esc(big)}"` : ''}></video></div>`;
+    return `<a class="qm-item" href="${esc(a.url)}" target="_blank" rel="noopener"><img src="${esc(big || a.url)}" alt="${esc(a.filename || 'Post media')}" loading="lazy"></a>`;
+  };
+  const many = m.length > 1;
+  return `<div class="qmedia">${many ? `<span class="qm-count">${m.length} slides · swipe</span><button class="qm-nav prev" type="button" aria-label="Previous" onclick="qmNav(this,-1)">‹</button><button class="qm-nav next" type="button" aria-label="Next" onclick="qmNav(this,1)">›</button>` : ''}<div class="qm-track">${m.map(item).join('')}</div></div>`;
+}
+function qmNav(btn, dir) { const t = btn.parentElement.querySelector('.qm-track'); t.scrollBy({ left: dir * t.clientWidth, behavior: 'smooth' }); }
 function toggleCap(id, btn) { const c = $('qc-' + id); c.classList.toggle('open'); btn.textContent = c.classList.contains('open') ? 'Show less' : 'Read full caption'; }
 function showRev(id) { $('qr-' + id).classList.add('show'); $('qa-' + id).style.display = 'none'; $('qn-' + id).focus(); }
 function hideRev(id) { $('qr-' + id).classList.remove('show'); $('qa-' + id).style.display = ''; }
