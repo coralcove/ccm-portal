@@ -229,6 +229,16 @@ details.method[open] summary::before{content:"–"}
 .qm-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;line-height:30px;cursor:pointer;padding:0}
 .qm-nav.prev{left:6px}.qm-nav.next{right:6px}
 .qm-nav:hover{background:rgba(0,0,0,.8)}
+/* Group portals (one agency, several brands) */
+.brand-tag{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:var(--coral-deep)}
+.brand-tag::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--coral)}
+.brandbar{display:flex;align-items:center;gap:12px;padding:10px 0 4px;overflow-x:auto;scrollbar-width:none}
+.brandbar::-webkit-scrollbar{display:none}
+.brandbar[hidden]{display:none}
+.brandbar .lbl{font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.hero-stats.group{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.hs.go{cursor:pointer}
+.hs.go:hover{background:rgba(22,8,1,.75)}
 .qmain{padding:20px 22px;display:flex;flex-direction:column;gap:12px}
 .qtop{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .qtitle{font-family:var(--f-display);font-size:20px;font-weight:500;line-height:1.25;letter-spacing:-.1px}
@@ -373,6 +383,7 @@ const CONFIG = {
     <button class="tab" data-tab="recap" role="tab">Monthly Recap</button>
     <button class="tab" data-tab="deliverables" role="tab">Deliverables</button>
   </div>
+  <div class="wrap brandbar" id="brandbar" hidden><span class="lbl">Account</span><div class="seg" id="seg-brand"></div></div>
 </nav>
 
 <main class="wrap">
@@ -465,7 +476,9 @@ async function atFetch(table, params = {}) {
 }
 const slugF = f => `{${f}}='${CONFIG.AT_CLIENT_ID}'`;
 
-const fetchQueue = () => atFetch('Posts', { filterByFormula: `AND(${slugF('client')},{client_status}='Pending')`, 'sort[0][field]': 'scheduled_date', 'sort[0][direction]': 'asc' });
+// Group portals list every brand's waiting posts in one queue; brand portals list their own.
+const queueF = () => CONFIG.GROUP ? `OR(${CONFIG.GROUP.brands.map(b => `{client}='${b.slug}'`).join(',')})` : slugF('client');
+const fetchQueue = () => atFetch('Posts', { filterByFormula: `AND(${queueF()},{client_status}='Pending')`, 'sort[0][field]': 'scheduled_date', 'sort[0][direction]': 'asc' });
 const fetchMetrics = () => atFetch('IG Metrics', {
   filterByFormula: slugF('client'),
   'fields[]': ['post_title','platform','format','timestamp','reach','views','likes','comments','saves','shares','clicks','link_clicks','interactions','eng_rate','is_win','win_note','thumbnail_url','permalink','avg_watch_time','synced_at'],
@@ -477,10 +490,10 @@ const fetchStats = () => atFetch('Account Stats', {
 const fetchDeliverables = () => atFetch('tblaEUdAtiRmozcUj', { filterByFormula: slugF('client'), 'sort[0][field]': 'scheduled_date', 'sort[0][direction]': 'desc' });
 const fetchRecapRecs = (month) => atFetch('Recap', { filterByFormula: `AND(${slugF('client_slug')},{month}='${month.replace(/'/g, "\\'")}')`, 'sort[0][field]': 'generated_at', 'sort[0][direction]': 'desc' });
 
-async function submitApproval(postRecordId, action, notes) {
+async function submitApproval(postRecordId, action, notes, clientRecId) {
   const r = await fetch(CONFIG.APPROVAL_URL || CONFIG.WORKER_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields: { post: [postRecordId], client: [CONFIG.AT_CLIENT_REC_ID], action, notes: notes || '', timestamp: new Date().toISOString() } }),
+    body: JSON.stringify({ fields: { post: [postRecordId], client: [clientRecId || CONFIG.AT_CLIENT_REC_ID], action, notes: notes || '', timestamp: new Date().toISOString() } }),
   });
   if (!r.ok) throw new Error(`Approval ${r.status}`);
   const t = await r.text();
@@ -520,6 +533,7 @@ const icon = {
    INIT
    ============================================================ */
 document.addEventListener('DOMContentLoaded', () => {
+  if (CONFIG.GROUP) setupGroup();
   document.title = `${CONFIG.CLIENT_NAME} · Coral Cove Media`;
   $('client-name').textContent = CONFIG.CLIENT_NAME;
   $('client-co').textContent = CONFIG.CLIENT_CO || '';
@@ -544,6 +558,7 @@ function segOn(id, btn) { $(id).querySelectorAll('button').forEach(x => x.classL
 
 function switchTab(tab, silent) {
   if (!['queue','analytics','recap','deliverables'].includes(tab)) tab = 'queue';
+  if (CONFIG.GROUP) $('brandbar').hidden = tab === 'queue';
   document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tab));
   if (!silent) history.replaceState(null, '', '#' + tab);
@@ -592,7 +607,8 @@ async function loadQueue() {
     const n = S.queue.length;
     $('hs-pending').textContent = n;
     const tc = $('tab-count'); tc.textContent = n; tc.hidden = n === 0;
-    $('queue-sub').textContent = n ? `${n} post${n === 1 ? '' : 's'} ready for your review. Approve, or tell us what to change.` : 'Nothing waiting on you right now.';
+    $('queue-sub').textContent = n ? `${n} post${n === 1 ? '' : 's'} ready for your review${CONFIG.GROUP ? ' across your accounts. Each is labeled with its brand' : ''}. Approve, or tell us what to change.` : 'Nothing waiting on you right now.';
+    renderGroupTiles();
     if (!n) { el.innerHTML = stateBox(icon.check, "You're all caught up", 'There are no posts waiting for your approval. We\'ll let you know when the next batch is ready.'); return 0; }
     el.innerHTML = `<div class="queue">${S.queue.map(qCard).join('')}</div>`;
     return n;
@@ -612,6 +628,7 @@ function qCard(p) {
       ${isUrl ? `<a class="btn btn-primary" href="${esc(prev)}" target="_blank" rel="noopener">${media ? 'Open full preview' : 'Preview content'} ${icon.ext}</a>` : (media ? '' : `<span class="small" style="color:rgba(255,255,255,.6)">${prev ? esc(prev) : 'Preview link coming soon'}</span>`)}
     </div>
     <div class="qmain">
+      ${CONFIG.GROUP ? `<div class="brand-tag">${esc(brandOf(p).name || 'Post')}</div>` : ''}
       <div class="qtop"><div class="qtitle">${esc(p.title || 'Untitled post')}</div><span class="status pending" id="qs-${p.id}">Awaiting review</span></div>
       ${plats || type ? `<div class="chips">${plats}${type}</div>` : ''}
       ${p.caption ? `<div class="caption" id="qc-${p.id}">${esc(p.caption)}</div><button class="link-btn" style="align-self:flex-start" onclick="toggleCap('${p.id}',this)">Read full caption</button>` : ''}
@@ -643,11 +660,38 @@ function qmNav(btn, dir) { const t = btn.parentElement.querySelector('.qm-track'
 function toggleCap(id, btn) { const c = $('qc-' + id); c.classList.toggle('open'); btn.textContent = c.classList.contains('open') ? 'Show less' : 'Read full caption'; }
 function showRev(id) { $('qr-' + id).classList.add('show'); $('qa-' + id).style.display = 'none'; $('qn-' + id).focus(); }
 function hideRev(id) { $('qr-' + id).classList.remove('show'); $('qa-' + id).style.display = ''; }
-function bump(delta) { const n = Math.max(0, (parseInt($('tab-count').textContent) || 0) + delta); $('tab-count').textContent = n; $('tab-count').hidden = n === 0; $('hs-pending').textContent = n; }
+function bump(delta) { const n = Math.max(0, (parseInt($('tab-count').textContent) || 0) + delta); $('tab-count').textContent = n; $('tab-count').hidden = n === 0; $('hs-pending').textContent = n; renderGroupTiles(); }
+/* Group portals: which brand a post belongs to, and per-brand waiting counts in the hero */
+function brandOf(p) { return (CONFIG.GROUP && CONFIG.GROUP.brands.find(b => b.rec === ((p && p.client) || [])[0])) || { name: '', slug: '', rec: '' }; }
+function clientOf(id) { if (!CONFIG.GROUP) return undefined; const p = (S.queue || []).find(x => x.id === id); return p && Array.isArray(p.client) ? p.client[0] : undefined; }
+function renderGroupTiles() {
+  if (!CONFIG.GROUP) return;
+  const left = (S.queue || []).filter(p => { const c = $('q-' + p.id); return !(c && (c.classList.contains('done-approved') || c.classList.contains('done-revision'))); });
+  CONFIG.GROUP.brands.forEach(b => { const el = $('hs-b-' + b.slug); if (el) el.textContent = left.filter(p => brandOf(p).slug === b.slug).length; });
+}
+function setupGroup() {
+  const G = CONFIG.GROUP;
+  const hs = $('hero-stats'); hs.classList.add('group');
+  hs.innerHTML = `<div class="hs go" data-go="queue"><div class="hs-val num coral" id="hs-pending">–</div><div class="hs-label">Awaiting your approval</div></div>` +
+    G.brands.map(b => `<div class="hs go" data-go="queue"><div class="hs-val num" id="hs-b-${esc(b.slug)}">–</div><div class="hs-label">${esc(b.short || b.name)}</div></div>`).join('');
+  $('seg-brand').innerHTML = G.brands.map((b, i) => `<button data-b="${esc(b.slug)}" class="${i === 0 ? 'on' : ''}">${esc(b.short || b.name)}</button>`).join('');
+  $('seg-brand').addEventListener('click', e => { const x = e.target.closest('button'); if (x) setBrand(x.dataset.b); });
+}
+function setBrand(slug) {
+  const b = CONFIG.GROUP.brands.find(x => x.slug === slug); if (!b || b.slug === CONFIG.AT_CLIENT_ID) return;
+  CONFIG.AT_CLIENT_ID = b.slug; CONFIG.AT_CLIENT_REC_ID = b.rec; CONFIG.ANALYTICS = b.analytics || 'pending';
+  _anPromise = null; S.metrics = null; S.stats = null; S.loaded = {}; S.platform = 'all'; S.showAll = false; S.winsOnly = false;
+  $('seg-brand').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.b === slug));
+  const skel = '<div class="skel" style="height:200px"></div>';
+  $('an-body').innerHTML = skel; $('recap-body').innerHTML = skel; $('deliv-body').innerHTML = skel;
+  $('seg-platform').style.display = ''; $('an-controls').style.display = ''; // may have been hidden for the previous account
+  const cur = (document.querySelector('.tab.active') || {}).dataset;
+  switchTab((cur && cur.tab) || 'analytics', true);
+}
 async function doApprove(id) {
   const a = $('qa-' + id); const btns = a.querySelectorAll('button'); btns.forEach(b => b.disabled = true); btns[0].textContent = 'Sending…';
   try {
-    await submitApproval(id, 'Approved', '');
+    await submitApproval(id, 'Approved', '', clientOf(id));
     $('q-' + id).classList.add('done-approved'); const s = $('qs-' + id); s.className = 'status approved'; s.textContent = 'Approved';
     a.innerHTML = `<div class="result ok">✓ Approved — ${esc(CONFIG.REP_NAME.split(' ')[0])} has been notified</div>`; bump(-1);
   } catch (e) { btns.forEach(b => b.disabled = false); btns[0].textContent = '✓ Approve'; alert('Something went wrong sending your approval. Please try again or contact ' + CONFIG.REP_NAME + '.'); }
@@ -656,7 +700,7 @@ async function doRevision(id) {
   const notes = $('qn-' + id).value.trim(); if (!notes) { $('qn-' + id).focus(); return; }
   const b = $('qrs-' + id); b.disabled = true; b.textContent = 'Sending…';
   try {
-    await submitApproval(id, 'Revision Requested', notes);
+    await submitApproval(id, 'Revision Requested', notes, clientOf(id));
     $('q-' + id).classList.add('done-revision'); const s = $('qs-' + id); s.className = 'status revision'; s.textContent = 'Changes requested';
     $('qr-' + id).classList.remove('show'); const a = $('qa-' + id); a.style.display = ''; a.innerHTML = `<div class="result rev">✎ Feedback sent — we'll revise and send it back</div>`; bump(-1);
   } catch (e) { b.disabled = false; b.textContent = 'Send feedback'; alert('Something went wrong sending your feedback. Please try again or contact ' + CONFIG.REP_NAME + '.'); }
@@ -675,6 +719,7 @@ function loadAnalyticsData() {
   return _anPromise;
 }
 function renderHero() {
+  if (CONFIG.GROUP) return; // group hero shows waiting counts per brand instead
   if (CONFIG.ANALYTICS !== 'live' || !S.metrics) { ['hs-posts','hs-views','hs-wins'].forEach(i => $(i).textContent = '—'); return; }
   const r = periodRange('this_month');
   const posts = S.metrics.filter(p => inRange(p.timestamp, r.start, r.end));

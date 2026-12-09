@@ -724,6 +724,7 @@ function setBrand(slug) {
   $('seg-brand').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.b === slug));
   const skel = '<div class="skel" style="height:200px"></div>';
   $('an-body').innerHTML = skel; $('recap-body').innerHTML = skel; $('deliv-body').innerHTML = skel;
+  $('seg-platform').style.display = ''; $('an-controls').style.display = ''; // may have been hidden for the previous account
   const cur = (document.querySelector('.tab.active') || {}).dataset;
   switchTab((cur && cur.tab) || 'analytics', true);
 }
